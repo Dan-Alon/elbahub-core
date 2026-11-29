@@ -127,6 +127,7 @@ export default function Dashboard() {
   const [staffData, setStaffData] = useState(initialStaffData as any[]);
   const [zones, setZones] = useState(initialZones);
   const [activitiesDB, setActivitiesDB] = useState(initialActivities as any[]);
+const [hourRequests, setHourRequests] = useState<any[]>([]);
 
   // Estados UI
   const [currentPreviewStaff, setCurrentPreviewStaff] = useState('Dan');
@@ -191,8 +192,22 @@ export default function Dashboard() {
         setActivitiesDB(snapshot.docs.map(doc => ({ firebaseId: doc.id, ...doc.data() })));
       }
     });
+const unsubReqs = onSnapshot(collection(db, 'hourRequests'), (snapshot) => {
+      setHourRequests(snapshot.docs.map(d => ({ firebaseId: d.id, ...d.data() })));
+    });
+    return () => {const handleApproveRequest = async (req: any) => {
+    const staffMember = staffData.find(s => s.initials === req.staffInitials);
+    if (!staffMember?.firebaseId) return alert('No se encontró la ficha del empleado.');
 
-    return () => {
+    const field = req.type === 'extra' ? 'extraHours' : 'owedHours';
+    const currentVal = Number(staffMember[field] || 0);
+    await updateStaffData(staffMember.firebaseId, field, Number((currentVal + Number(req.hours)).toFixed(1)));
+    await updateDoc(doc(db, 'hourRequests', req.firebaseId), { status: 'approved' });
+  };
+
+  const handleRejectRequest = async (reqId: string) => {
+    await updateDoc(doc(db, 'hourRequests', reqId), { status: 'rejected' });
+  };
       unsubStaff();
       unsubActs();
     };
@@ -310,7 +325,19 @@ export default function Dashboard() {
     };
     await addDoc(collection(db, 'staff'), newStaff);
   };
+const handleApproveRequest = async (req: any) => {
+  const staffMember = staffData.find(s => s.initials === req.staffInitials);
+  if (!staffMember?.firebaseId) return alert('No se encontró la ficha del empleado.');
 
+  const field = req.type === 'extra' ? 'extraHours' : 'owedHours';
+  const currentVal = Number(staffMember[field] || 0);
+  await updateStaffData(staffMember.firebaseId, field, Number((currentVal + Number(req.hours)).toFixed(1)));
+  await updateDoc(doc(db, 'hourRequests', req.firebaseId), { status: 'approved' });
+};
+
+const handleRejectRequest = async (reqId: string) => {
+  await updateDoc(doc(db, 'hourRequests', reqId), { status: 'rejected' });
+};
   const handleAddZone = () => {
     const z = prompt("Nombre de la nueva zona:");
     if (z) setZones([...zones, z]);
@@ -961,7 +988,7 @@ const currentStaff = staffData.find(s => s.firebaseId === shiftModal.firebaseId)
           </div>
         )}
 
-        {/* =========================================
+  {/* =========================================
             NUEVA PESTAÑA: FICHAS Y SALDOS HR
         ========================================= */}
         {activeTab === 'fichas' && (
@@ -973,6 +1000,31 @@ const currentStaff = staffData.find(s => s.firebaseId === shiftModal.firebaseId)
               </div>
             </div>
 
+            {hourRequests.filter(r => r.status === 'pending').length > 0 && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-3">
+                <h3 className="text-sm font-black text-amber-800 uppercase tracking-wider">
+                  🔔 Solicitudes de Horas Pendientes ({hourRequests.filter(r => r.status === 'pending').length})
+                </h3>
+                <div className="space-y-2">
+                  {hourRequests.filter(r => r.status === 'pending').map(req => (
+                    <div key={req.firebaseId} className="bg-white p-3 rounded-xl border border-amber-100 flex flex-wrap justify-between items-center gap-3">
+                      <div>
+                        <span className="font-bold text-slate-900 text-sm">{req.staffName}</span>{' '}
+                        <span className={`text-xs font-black px-2 py-0.5 rounded ${req.type === 'extra' ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-600'}`}>
+                          {req.type === 'extra' ? `+${req.hours}h Extra` : `${req.hours}h a Devolver`}
+                        </span>
+                        <p className="text-xs text-slate-500 mt-0.5">{req.reason}</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => handleApproveRequest(req)} className="bg-[#10b981] hover:bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg">✓ Aprobar</button>
+                        <button onClick={() => handleRejectRequest(req.firebaseId)} className="bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold px-3 py-1.5 rounded-lg">✕ Rechazar</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden p-6">
               <table className="w-full text-left">
                 <thead className="text-xs text-slate-500 uppercase border-b border-slate-200">
@@ -982,32 +1034,43 @@ const currentStaff = staffData.find(s => s.firebaseId === shiftModal.firebaseId)
                     <th className="pb-4 text-center">Vac. Generadas</th>
                     <th className="pb-4 text-center">Vac. Consumidas</th>
                     <th className="pb-4 text-center">Horas Extra</th>
+                    <th className="pb-4 text-center">Horas a Devolver</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {staffData.map(staff => {
                     const generadas = calculateAccruedVacations(staff.hireDate);
-                    const restantes = generadas - (staff.vacationsTaken || 0);
+                    const restantes = Number((generadas - (staff.vacationsTaken || 0)).toFixed(1));
 
                     return (
                       <tr key={staff.firebaseId || staff.id || Math.random()} className="hover:bg-slate-50">
                         <td className="py-4 font-bold text-slate-800">{staff.name}</td>
                         <td className="py-4 text-center">
-                          <input 
-  type="date" 
-  value={staff.hireDate || ''} 
-  onChange={(e) => updateStaffData(staff.firebaseId, 'hireDate', e.target.value)} 
-  className="text-sm bg-slate-50 border border-slate-200 px-2 py-1 rounded outline-none focus:border-[#0052cc] font-mono"
-/>
+                          <input
+                            type="date"
+                            defaultValue={staff.hireDate || ''}
+                            key={`${staff.firebaseId}-${staff.hireDate}`}
+                            onBlur={(e) => {
+                              if (e.target.value && e.target.value.length === 10) {
+                                updateStaffData(staff.firebaseId, 'hireDate', e.target.value);
+                              }
+                            }}
+                            onChange={(e) => {
+                              if (e.target.value && e.target.value.length === 10) {
+                                updateStaffData(staff.firebaseId, 'hireDate', e.target.value);
+                              }
+                            }}
+                            className="text-sm bg-slate-50 border border-slate-200 px-2 py-1 rounded outline-none focus:border-[#0052cc] font-mono"
+                          />
                         </td>
                         <td className="py-4 text-center">
                           <span className="font-black text-[#0052cc] bg-blue-50 px-3 py-1 rounded-full">{generadas} d</span>
                         </td>
                         <td className="py-4 text-center">
-                          <input 
-                            type="number" 
-                            value={staff.vacationsTaken || 0} 
-                            onChange={(e) => updateStaffData(staff.firebaseId, 'vacationsTaken', Number(e.target.value))} 
+                          <input
+                            type="number"
+                            value={staff.vacationsTaken || 0}
+                            onChange={(e) => updateStaffData(staff.firebaseId, 'vacationsTaken', Number(e.target.value))}
                             className="w-16 text-center text-sm font-bold bg-white border border-slate-200 px-2 py-1 rounded outline-none"
                             min={0}
                           />
@@ -1016,12 +1079,22 @@ const currentStaff = staffData.find(s => s.firebaseId === shiftModal.firebaseId)
                           </div>
                         </td>
                         <td className="py-4 text-center">
-                          <input 
-                            type="number" 
+                          <input
+                            type="number"
                             step="0.5"
-                            value={staff.extraHours || 0} 
-                            onChange={(e) => updateStaffData(staff.firebaseId, 'extraHours', Number(e.target.value))} 
+                            value={staff.extraHours || 0}
+                            onChange={(e) => updateStaffData(staff.firebaseId, 'extraHours', Number(e.target.value))}
                             className={`w-20 text-center text-sm font-bold bg-white border px-2 py-1 rounded outline-none ${staff.extraHours > 0 ? 'text-green-600 border-green-200' : staff.extraHours < 0 ? 'text-red-600 border-red-200' : 'border-slate-200'}`}
+                          />
+                        </td>
+                        <td className="py-4 text-center">
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            value={staff.owedHours || 0}
+                            onChange={(e) => updateStaffData(staff.firebaseId, 'owedHours', Number(e.target.value))}
+                            className={`w-20 text-center text-sm font-bold bg-white border px-2 py-1 rounded outline-none ${(staff.owedHours || 0) > 0 ? 'text-red-600 border-red-200' : 'border-slate-200'}`}
                           />
                         </td>
                       </tr>

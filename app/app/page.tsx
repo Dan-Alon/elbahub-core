@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { collection, doc, getDoc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, addDoc } from 'firebase/firestore';
 import { auth, db } from '../dashboard/lib/firebase';
 
 const DAY_KEYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
@@ -13,7 +13,6 @@ const timeToMinutes = (timeStr: string) => {
   return (h || 0) * 60 + (m || 0);
 };
 
-// Devuelve siempre el lunes (YYYY-MM-DD) de cualquier fecha dada
 const getMondayOfWeek = (dateInput: Date | string) => {
   const d = typeof dateInput === 'string' ? new Date(dateInput + 'T00:00:00') : new Date(dateInput);
   if (isNaN(d.getTime())) return new Date().toISOString().split('T')[0];
@@ -44,12 +43,19 @@ export default function StaffPwaPage() {
   const [staffInitials, setStaffInitials] = useState<string>('');
   const [staffProfile, setStaffProfile] = useState<any>(null);
   const [activities, setActivities] = useState<any[]>([]);
+  const [myRequests, setMyRequests] = useState<any[]>([]);
   const [weekStartDate, setWeekStartDate] = useState(() => getMondayOfWeek(new Date()));
   const [pwaTab, setPwaTab] = useState<'agenda' | 'cuadrante' | 'saldos'>('agenda');
   const [selectedDay, setSelectedDay] = useState(() => {
     const d = new Date().getDay();
-    return d === 0 ? 6 : d - 1; // Selecciona automáticamente el día de hoy (0=Lunes ... 6=Domingo)
+    return d === 0 ? 6 : d - 1;
   });
+
+  // Estados del formulario de solicitud de horas
+  const [reqType, setReqType] = useState<'extra' | 'owed'>('extra');
+  const [reqHours, setReqHours] = useState('');
+  const [reqReason, setReqReason] = useState('');
+  const [sendingReq, setSendingReq] = useState(false);
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, async (user) => {
@@ -78,11 +84,45 @@ export default function StaffPwaPage() {
       setActivities(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     });
 
+    const unsubReqs = onSnapshot(collection(db, 'hourRequests'), (snap) => {
+      const list = snap.docs
+        .map(d => ({ id: d.id, ...d.data() } as any))
+        .filter(r => r.staffInitials === staffInitials)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      setMyRequests(list);
+    });
+
     return () => {
       unsubStaff();
       unsubActs();
+      unsubReqs();
     };
   }, [staffInitials]);
+
+  const handleSubmitHours = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const hoursNum = Number(reqHours);
+    if (!hoursNum || hoursNum <= 0) return alert('Introduce un número de horas válido.');
+    setSendingReq(true);
+    try {
+      await addDoc(collection(db, 'hourRequests'), {
+        staffInitials,
+        staffName: staffProfile?.name || staffInitials,
+        type: reqType, // 'extra' | 'owed'
+        hours: hoursNum,
+        reason: reqReason.trim() || 'Sin comentario',
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
+      setReqHours('');
+      setReqReason('');
+      alert('✅ Solicitud enviada al Jefe de Animación para su aprobación.');
+    } catch {
+      alert('Error al enviar la solicitud.');
+    } finally {
+      setSendingReq(false);
+    }
+  };
 
   const shiftWeek = (daysOffset: number) => {
     const current = new Date(weekStartDate + 'T00:00:00');
@@ -135,34 +175,19 @@ export default function StaffPwaPage() {
       </header>
 
       <main className="flex-1 w-full min-w-0 p-4 space-y-4">
-        {/* SELECTOR DE HISTORIAL (SEMANA / MES / AÑO) */}
         {(pwaTab === 'agenda' || pwaTab === 'cuadrante') && (
           <div className="w-full bg-white rounded-2xl p-2.5 border border-slate-200 shadow-sm flex items-center justify-between gap-2">
-            <button
-              onClick={() => shiftWeek(-7)}
-              className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 font-black text-xs border border-slate-200"
-              title="Semana anterior"
-            >
-              ◀
-            </button>
+            <button onClick={() => shiftWeek(-7)} className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 font-black text-xs border border-slate-200">◀</button>
             <div className="flex-1 flex flex-col items-center">
               <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Semana del</span>
               <input
                 type="date"
                 value={weekStartDate}
-                onChange={(e) => {
-                  if (e.target.value) setWeekStartDate(getMondayOfWeek(e.target.value));
-                }}
+                onChange={(e) => { if (e.target.value) setWeekStartDate(getMondayOfWeek(e.target.value)); }}
                 className="text-xs font-black text-[#0052cc] bg-transparent text-center outline-none cursor-pointer"
               />
             </div>
-            <button
-              onClick={() => shiftWeek(7)}
-              className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 font-black text-xs border border-slate-200"
-              title="Semana siguiente"
-            >
-              ▶
-            </button>
+            <button onClick={() => shiftWeek(7)} className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 font-black text-xs border border-slate-200">▶</button>
           </div>
         )}
 
@@ -221,6 +246,7 @@ export default function StaffPwaPage() {
         {pwaTab === 'saldos' && staffProfile && (
           <div className="w-full space-y-4">
             <h2 className="font-black text-slate-800 uppercase text-sm tracking-widest">Mi Perfil HR</h2>
+
             <div className="w-full bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
               <div className="text-xs text-slate-400 font-bold uppercase mb-1">Vacaciones Disponibles</div>
               <div className="text-3xl font-black text-[#0052cc]">
@@ -228,12 +254,86 @@ export default function StaffPwaPage() {
                 <span className="text-sm font-medium text-slate-400">días</span>
               </div>
             </div>
-            <div className="w-full bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-              <div className="text-xs text-slate-400 font-bold uppercase mb-1">Bolsa Horas Extra</div>
-              <div className={`text-2xl font-black ${(staffProfile.extraHours || 0) >= 0 ? 'text-[#10b981]' : 'text-red-500'}`}>
-                {(staffProfile.extraHours || 0) > 0 ? '+' : ''}{staffProfile.extraHours || 0} h
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                <div className="text-[10px] text-slate-400 font-bold uppercase mb-1">Horas Extra</div>
+                <div className="text-2xl font-black text-[#10b981]">
+                  +{staffProfile.extraHours || 0} h
+                </div>
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                <div className="text-[10px] text-slate-400 font-bold uppercase mb-1">Horas a Devolver</div>
+                <div className="text-2xl font-black text-red-500">
+                  {staffProfile.owedHours || 0} h
+                </div>
               </div>
             </div>
+
+            {/* FORMULARIO PARA REPORTAR HORAS */}
+            <form onSubmit={handleSubmitHours} className="w-full bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+              <h3 className="font-black text-slate-800 uppercase text-xs tracking-wider">Reportar Horas (Requiere Aprobación)</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReqType('extra')}
+                  className={`py-2 rounded-xl text-xs font-bold border ${reqType === 'extra' ? 'bg-[#10b981] text-white border-[#10b981]' : 'bg-slate-50 text-slate-500 border-slate-200'}`}
+                >
+                  + Horas Extra
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReqType('owed')}
+                  className={`py-2 rounded-xl text-xs font-bold border ${reqType === 'owed' ? 'bg-red-500 text-white border-red-500' : 'bg-slate-50 text-slate-500 border-slate-200'}`}
+                >
+                  - A Devolver
+                </button>
+              </div>
+              <input
+                type="number"
+                step="0.5"
+                min="0.5"
+                required
+                value={reqHours}
+                onChange={(e) => setReqHours(e.target.value)}
+                placeholder="Cantidad de horas (Ej: 1.5)"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-[#0052cc]"
+              />
+              <input
+                type="text"
+                value={reqReason}
+                onChange={(e) => setReqReason(e.target.value)}
+                placeholder="Motivo / fecha (Ej: Show nocturno viernes)"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-700 outline-none focus:border-[#0052cc]"
+              />
+              <button
+                type="submit"
+                disabled={sendingReq}
+                className="w-full bg-[#0052cc] text-white font-black uppercase tracking-wider text-xs py-3 rounded-xl hover:bg-[#0042a3] disabled:opacity-50"
+              >
+                {sendingReq ? 'Enviando...' : 'Enviar para Aprobación'}
+              </button>
+            </form>
+
+            {/* HISTORIAL DE MIS SOLICITUDES */}
+            {myRequests.length > 0 && (
+              <div className="w-full space-y-2">
+                <h3 className="font-black text-slate-500 uppercase text-[11px] tracking-wider">Mis Solicitudes</h3>
+                {myRequests.slice(0, 5).map(r => (
+                  <div key={r.id} className="bg-white p-3 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
+                    <div>
+                      <span className={`font-black ${r.type === 'extra' ? 'text-[#10b981]' : 'text-red-500'}`}>
+                        {r.type === 'extra' ? `+${r.hours}h Extra` : `${r.hours}h a Devolver`}
+                      </span>
+                      <p className="text-slate-500 text-[11px]">{r.reason}</p>
+                    </div>
+                    <span className={`px-2 py-1 rounded-md font-bold text-[10px] uppercase ${r.status === 'approved' ? 'bg-green-50 text-green-600' : r.status === 'rejected' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'}`}>
+                      {r.status === 'approved' ? 'Aprobada' : r.status === 'rejected' ? 'Rechazada' : 'Pendiente'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>
