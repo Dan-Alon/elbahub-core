@@ -408,18 +408,17 @@ export default function Dashboard() {
       {/* CSS PARA EXPORTACIÓN PDF PERFECTA */}
       <style>{`
         @media print {
-          @page { size: A4 landscape; margin: 5mm; }
+          @page { size: A4 landscape; margin: 6mm; }
           body, html { background-color: white !important; width: 100% !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .no-print { display: none !important; }
           main { max-width: 100% !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
           .print-area { width: 100% !important; margin: 0 !important; padding: 0 !important; }
-          /* Romper el scroll horizontal para que la tabla use todo el papel */
-          .overflow-x-auto { overflow: visible !important; }
-          /* Ajuste de escala automático */
-          table { width: 100% !important; max-width: 100% !important; font-size: 10px !important; }
-          th, td { padding: 2px !important; text-align: center; }
-          /* Asegurar que los botones mantienen color y ocupan todo el ancho de la celda en PDF */
-          td button { font-size: 10px !important; padding: 4px !important; width: 100% !important; }
+          .overflow-x-auto, .overflow-hidden { overflow: visible !important; }
+          table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; border-collapse: collapse !important; font-size: 9px !important; }
+          th, td { padding: 3px 2px !important; text-align: center !important; white-space: normal !important; word-break: break-word !important; }
+          th:first-child, td:first-child { width: 16% !important; text-align: left !important; }
+          th:last-child, td:last-child { width: 7% !important; }
+          td button { font-size: 8.5px !important; line-height: 1.25 !important; padding: 3px 2px !important; width: 100% !important; white-space: normal !important; }
           .print-shadow-none { box-shadow: none !important; border: none !important; }
         }
       `}</style>
