@@ -22,7 +22,7 @@ const initialStaffData = [
   { id: "Anim8", name: "Anim8", initials: "A8", phone: "", email: "", hireDate: "2026-01-01", vacationsTaken: 0, extraHours: 0, L: "Baja", M: "Baja", X: "Baja", J: "Baja", V: "Baja", S: "Baja", D: "Baja" }
 ];
 
-const initialZones = ['Mini Club', 'Palapa', 'Solo Adultos', 'Gym', 'Bodega', 'West End', 'Bow'];
+const initialZones = ['Mini Club', 'Aquarium', 'Backstage', 'Lobby', 'Solo Adultos', 'Gym', 'Bodega', 'West End', 'Polideportivo'];
 
 const initialActivities = [
   { id: 1, week: '2026-04-13', dayIdx: 0, time: "10:00-10:30", title: "Apertura Programa", zone: "Happy Minds", staff: ["Martu", "Syria"] },
