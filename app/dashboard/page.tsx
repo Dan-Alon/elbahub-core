@@ -25,10 +25,10 @@ const initialStaffData = [
 const initialZones = ['Mini Club', 'Aquarium', 'Backstage', 'Lobby', 'Solo Adultos', 'Gym', 'Bodega', 'West End', 'Polideportivo'];
 
 const initialActivities = [
-  { id: 1, week: '2026-04-13', dayIdx: 0, time: "10:00-10:30", title: "Apertura Programa", zone: "Happy Minds", staff: ["Martu", "Syria"] },
-  { id: 2, week: '2026-04-13', dayIdx: 0, time: "10:30-13:15", title: "Barcy Hands & Creators", zone: "Happy Minds", staff: ["Martu", "Syria"] },
-  { id: 3, week: '2026-04-13', dayIdx: 0, time: "11:00-11:45", title: "Zumba", zone: "Plaza", staff: ["Dan", "Ricky"] },
-  { id: 4, week: '2026-04-13', dayIdx: 1, time: "11:00-11:45", title: "SUP yoga", zone: "Marella Pool", staff: ["Dan"] },
+  { id: 1, week: '2026-11-02', dayIdx: 0, time: "10:00-10:30", title: "Apertura Programa", zone: "Happy Minds", staff: ["Martu", "Syria"] },
+  { id: 2, week: '2026-11-02', dayIdx: 0, time: "10:30-13:15", title: "Barcy Hands & Creators", zone: "Happy Minds", staff: ["Martu", "Syria"] },
+  { id: 3, week: '2026-11-02', dayIdx: 0, time: "11:00-11:45", title: "Zumba", zone: "Plaza", staff: ["Dan", "Ricky"] },
+  { id: 4, week: '2026-11-02', dayIdx: 1, time: "11:00-11:45", title: "SUP yoga", zone: "Marella Pool", staff: ["Dan"] },
 ];
 
 // --- MAPEO DÍA INDEX → CLAVE ---
@@ -123,7 +123,7 @@ export default function Dashboard() {
   const [logoError, setLogoError] = useState(false);
 
   // ESTADOS GLOBALES
-  const [weekStartDate, setWeekStartDate] = useState('2026-04-13');
+  const [weekStartDate, setWeekStartDate] = useState('2026-11-02');
   const [staffData, setStaffData] = useState(initialStaffData as any[]);
   const [zones, setZones] = useState(initialZones);
   const [activitiesDB, setActivitiesDB] = useState(initialActivities as any[]);
