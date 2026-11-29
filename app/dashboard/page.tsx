@@ -132,7 +132,8 @@ export default function Dashboard() {
   const [currentPreviewStaff, setCurrentPreviewStaff] = useState('Dan');
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
   const [agendaFilterZone, setAgendaFilterZone] = useState('Todas'); // Nuevo filtro
-  
+  const [cloneModalOpen, setCloneModalOpen] = useState(false);
+  const [cloneSourceWeek, setCloneSourceWeek] = useState('');
   // Estados PWA Móvil
   const [pwaTab, setPwaTab] = useState('agenda'); // agenda | cuadrante | saldos
   const [pwaSelectedDay, setPwaSelectedDay] = useState(0);
@@ -250,7 +251,19 @@ export default function Dashboard() {
   const handleAddActivity = async () => {
     if (!newActTitle || newActStaff.length === 0) return alert('Pon un título y asigna al menos un animador.');
     if (timeToMinutes(newActStart) >= timeToMinutes(newActEnd)) return alert('La hora de inicio debe ser anterior a la de fin.');
-    
+    const newActDuration = calcHours(computedNewActTime);
+    for (const initials of newActStaff) {
+      const staffObj = staffData.find(s => s.initials === initials);
+      const shiftHours = staffObj ? getStaffWeeklyShiftHours(staffObj) : 0;
+      const actHours = getStaffWeeklyActivityHours(initials);
+
+      if (shiftHours > 40) {
+        return alert(`⛔ Restricción 40h: ${initials} ya supera las 40h en su cuadrante de turnos (${shiftHours.toFixed(1)}h).`);
+      }
+      if (actHours + newActDuration > 40) {
+        return alert(`⛔ Restricción 40h: Esta actividad llevaría a ${initials} a ${(actHours + newActDuration).toFixed(1)}h semanales en programa (máx. 40h).`);
+      }
+    }
     await addDoc(collection(db, 'activities'), { 
       week: weekStartDate,
       dayIdx: selectedDayIdx, 
@@ -303,7 +316,52 @@ export default function Dashboard() {
     if (z) setZones([...zones, z]);
   };
 
-  const currentWeekActivities = activitiesDB.filter(a => a.week === weekStartDate);
+ const currentWeekActivities = activitiesDB.filter(a => a.week === weekStartDate);
+
+  // Semanas disponibles con actividades para clonar (excluyendo la actual)
+  const availableWeeksToClone = useMemo(() => {
+    const uniqueWeeks = Array.from(new Set(activitiesDB.map(a => a.week).filter(Boolean)));
+    return uniqueWeeks.filter(w => w !== weekStartDate).sort().reverse();
+  }, [activitiesDB, weekStartDate]);
+
+  // Cálculo de horas semanales (Turnos HR y Actividades de Programa)
+  const getStaffWeeklyShiftHours = (staff: any) => {
+    return DAY_KEYS.reduce((acc, day) => acc + calcHours(staff[day] as string), 0);
+  };
+
+  const getStaffWeeklyActivityHours = (initials: string) => {
+    return currentWeekActivities
+      .filter(a => a.staff?.includes(initials))
+      .reduce((acc, a) => acc + calcHours(a.time), 0);
+  };
+
+  const handleOpenCloneModal = () => {
+    if (availableWeeksToClone.length === 0) {
+      alert('⚠️ No hay otras semanas con actividades guardadas para clonar.');
+      return;
+    }
+    setCloneSourceWeek(availableWeeksToClone[0]);
+    setCloneModalOpen(true);
+  };
+
+  const handleConfirmCloneWeek = async () => {
+    if (!cloneSourceWeek) return;
+    const sourceActs = activitiesDB.filter(a => a.week === cloneSourceWeek);
+    if (sourceActs.length === 0) {
+      alert('⚠️ La semana seleccionada no tiene actividades.');
+      return;
+    }
+
+    await Promise.all(
+      sourceActs.map((act) => {
+        const { firebaseId, ...actData } = act;
+        return addDoc(collection(db, 'activities'), { ...actData, week: weekStartDate });
+      })
+    );
+
+    setCloneModalOpen(false);
+    alert(`✅ Se clonaron ${sourceActs.length} actividades de la semana ${cloneSourceWeek}.`);
+  };
   
   const clonePreviousWeek = () => {
     const currentStart = new Date(weekStartDate);
@@ -357,7 +415,18 @@ export default function Dashboard() {
     } else {
       finalValue = modalType;
     }
+const currentStaff = staffData.find(s => s.firebaseId === shiftModal.firebaseId);
+    if (currentStaff) {
+      const projectedHours = DAY_KEYS.reduce((acc, day) => {
+        const val = day === shiftModal.dayKey ? finalValue : (currentStaff[day] as string);
+        return acc + calcHours(val);
+      }, 0);
 
+      if (projectedHours > 40) {
+        alert(`⛔ Límite legal excedido: Este turno sumaría ${projectedHours.toFixed(1)}h semanales para ${shiftModal.staffName} (máximo permitido: 40h).`);
+        return;
+      }
+    }
     await updateShift(shiftModal.firebaseId, shiftModal.dayKey, finalValue);
     setShiftModal({ ...shiftModal, isOpen: false });
   };
@@ -699,7 +768,7 @@ export default function Dashboard() {
                       <option value="Todas">Todas las zonas</option>
                       {zones.map(z => <option key={z} value={z}>{z}</option>)}
                     </select>
-                    <button onClick={clonePreviousWeek} className="text-xs bg-[#f59e0b] text-white font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-[#d97706] transition-colors">
+                    <button onClick={handleOpenCloneModal} className="text-xs bg-[#f59e0b] text-white font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-[#d97706] transition-colors">
                       🔄 Clonar Semana
                     </button>
                   </div>
@@ -736,7 +805,39 @@ export default function Dashboard() {
             </div>
           </div>
         )}
-
+{/* MODAL SELECTOR DE SEMANA A CLONAR */}
+            {cloneModalOpen && (
+              <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex justify-center items-center z-[10000] p-4 no-print">
+                <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full border border-slate-200 overflow-hidden">
+                  <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex justify-between items-center">
+                    <h3 className="font-black text-slate-800 uppercase tracking-wide text-sm">Clonar Semana</h3>
+                    <button onClick={() => setCloneModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-2xl leading-none">&times;</button>
+                  </div>
+                  <div className="p-6 space-y-4">
+                    <p className="text-xs text-slate-500 font-medium">
+                      Elige qué semana quieres copiar hacia la semana actual (<span className="font-bold text-slate-800">{weekStartDate}</span>):
+                    </p>
+                    <select
+                      value={cloneSourceWeek}
+                      onChange={(e) => setCloneSourceWeek(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-700 outline-none focus:border-[#0052cc]"
+                    >
+                      {availableWeeksToClone.map((w) => (
+                        <option key={w} value={w}>Semana del {w}</option>
+                      ))}
+                    </select>
+                    <div className="flex gap-3 pt-2">
+                      <button onClick={() => setCloneModalOpen(false)} className="flex-1 px-4 py-2.5 text-slate-600 font-bold hover:bg-slate-100 rounded-lg text-xs">
+                        Cancelar
+                      </button>
+                      <button onClick={handleConfirmCloneWeek} className="flex-1 px-4 py-2.5 bg-[#f59e0b] text-white font-black uppercase tracking-wide rounded-lg hover:bg-[#d97706] shadow-sm text-xs">
+                        Clonar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
         {/* =========================================
             PESTAÑA 3: ASIGNACIÓN DE TURNOS
         ========================================= */}
